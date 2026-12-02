@@ -20,9 +20,13 @@ struct DiscoverView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 Color.clear.frame(height: 0).id("discoveryTop").accessibilityHidden(true)
-                HStack(alignment: .top) {
-                    PageHeader(eyebrow: "A connection worth finding", title: "For you", subtitle: "Shared values. A spark that's your own.")
-                    if !typeSize.isAccessibilitySize { BrandMark(size: 29).padding(.top, 25) }
+                HStack {
+                    Text("For you")
+                        .font(.largeTitle.weight(.semibold))
+                        .tracking(-1)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    if !typeSize.isAccessibilitySize { BrandMark(size: 29) }
                 }
                 Button { showPreferences = true } label: {
                     Group {
@@ -56,6 +60,9 @@ struct DiscoverView: View {
                 if let profile = current {
                     VStack(alignment: .leading, spacing: 18) {
                         DiscoveryPortrait(profile: profile, selectedPhoto: $selectedPhoto, isLiked: store.isLiked(profile.id), next: skip, interested: { store.like(profile.id) })
+                        if let prompt = profile.prompts.first(where: { !$0.answer.trimmed.isEmpty }) {
+                            PromptCard(prompt: prompt, memberID: profile.id)
+                        }
                         ViewThatFits(in: .horizontal) {
                             HStack {
                             if store.isDemoSession { Label("Seventh-day Adventist", systemImage: "leaf").font(.footnote.weight(.medium)).foregroundStyle(Color.plum) }
@@ -69,7 +76,6 @@ struct DiscoverView: View {
                         }
                         DistancePreferencesSummary(profile: profile)
                         Text(profile.bio).font(.body).lineSpacing(4).fixedSize(horizontal: false, vertical: true)
-                        if let prompt = profile.prompts.first(where: { !$0.answer.trimmed.isEmpty }) { PromptCard(prompt: prompt, memberID: profile.id) }
                         if !profile.interests.isEmpty { InterestChips(interests: profile.interests) }
                         NavigationLink { ProfileDetailView(memberID: profile.id, browsingPhoto: $selectedPhoto) } label: {
                             HStack { Text("Meet \(profile.name)").font(.headline); Spacer(); Image(systemName: "arrow.up.right") }.padding(.vertical, 12)

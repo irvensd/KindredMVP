@@ -29,9 +29,14 @@ struct ConversationStarter: Identifiable {
 }
 extension MemberProfile {
     var conversationStarters: [ConversationStarter] {
-        prompts.filter { !$0.answer.trimmed.isEmpty }.prefix(2).map {
-            ConversationStarter(id: $0.id, question: $0.question, answer: $0.answer,
-                                draft: "Hi \(name)! Your answer to “\($0.question)” caught my eye. I'd love to hear more.")
+        prompts.filter { !$0.answer.trimmed.isEmpty }.prefix(2).map { prompt in
+            let draft = switch prompt.question {
+            case "My ideal Sabbath afternoon…": "What would your perfect Sabbath afternoon look like this week?"
+            case "A little thing that makes me happy…": "What’s a little thing that made you smile this week?"
+            case "I'm looking for someone who…": "What quality do you appreciate most in the people closest to you?"
+            default: "What inspired your answer to “\(prompt.question)”?"
+            }
+            return ConversationStarter(id: prompt.id, question: prompt.question, answer: prompt.answer, draft: draft)
         }
     }
     /// An optional story checklist, not a score for faith or compatibility.
@@ -90,7 +95,12 @@ enum SearchCity: String, CaseIterable, Identifiable, Codable, Sendable {
         }
     }
     static func matching(_ city: String) -> Self? {
-        allCases.first { $0.rawValue.compare(city.trimmed, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }
+        allCases.first { $0.rawValue.caseInsensitiveCompare(city.trimmed) == .orderedSame }
+    }
+    static func suggestions(for input: String) -> [Self] {
+        let query = input.trimmed
+        guard !query.isEmpty, matching(query) == nil else { return [] }
+        return allCases.filter { $0.rawValue.localizedStandardContains(query) }
     }
     func miles(to city: Self) -> Int {
         let origin = coordinates

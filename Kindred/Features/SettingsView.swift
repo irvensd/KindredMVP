@@ -249,8 +249,9 @@ struct EditProfileView: View {
                         ProfileFieldError(message: error("name"), field: "name")
                     }.id("name")
                     VStack(alignment: .leading, spacing: 6) {
-                        TextField("Home city or general area", text: $profile.city).accessibilityIdentifier("editCity")
+                        TextField("Home city or general area", text: $profile.city).textContentType(.addressCity).accessibilityIdentifier("editCity")
                         ProfileFieldError(message: error("city"), field: "city")
+                        HomeCitySuggestions(city: $profile.city)
                     }.id("city")
                     TextField("What fills your days?", text: $profile.occupation)
                     VStack(alignment: .leading, spacing: 6) {

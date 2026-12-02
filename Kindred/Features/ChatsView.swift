@@ -16,12 +16,21 @@ struct ChatsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                PageHeader(eyebrow: "Let the conversation unfold", title: "Say hello", subtitle: "Big connections start with small words.")
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Chats")
+                        .font(.largeTitle.weight(.semibold))
+                        .tracking(-1)
+                        .accessibilityAddTraits(.isHeader)
+                        .accessibilityIdentifier("chatsTitle")
+                    if store.isDemoSession {
+                        Text("Demo messages stay on this device.")
+                            .font(.footnote).foregroundStyle(Color.muted)
+                    }
+                }
                 if let error = store.activityLoadError {
                     NoteCard(symbol: "wifi.exclamationmark", text: error)
                     Button("Refresh chats") { Task { await store.refreshActivity() } }
                 }
-                if store.isDemoSession { NoteCard(symbol: "bubble.left.and.text.bubble.right", text: "Demo chats · Messages stay in this session and are never delivered.") }
                 if !store.conversations.isEmpty {
                     VStack(spacing: 14) {
                         HStack(spacing: 10) {
@@ -59,30 +68,36 @@ struct ChatsView: View {
                         ForEach(visibleConversations) { conversation in
                             if let profile = store.member(conversation.memberID) {
                                 NavigationLink(value: conversation.id) {
-                                    HStack(alignment: .top, spacing: 16) {
-                                        Avatar(profile: profile, size: 70)
-                                        VStack(alignment: .leading, spacing: 8) {
-                                            if typeSize.isAccessibilitySize {
-                                                Text(profile.name).font(.headline).foregroundStyle(Color.ink)
-                                                if let date = conversation.messages.last?.createdAt {
-                                                    Text(previewDate(date)).font(.caption).foregroundStyle(Color.muted)
+                                    VStack(alignment: .leading, spacing: 8) {
+                                        HStack(alignment: .top, spacing: 16) {
+                                            Avatar(profile: profile, size: 70)
+                                            VStack(alignment: .leading, spacing: 8) {
+                                                if typeSize.isAccessibilitySize {
+                                                    Text(profile.name).font(.headline).foregroundStyle(Color.ink)
+                                                    if let date = conversation.messages.last?.createdAt {
+                                                        Text(previewDate(date)).font(.caption).foregroundStyle(Color.muted)
+                                                    }
+                                                } else {
+                                                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                                        Text(profile.name).font(.headline).foregroundStyle(Color.ink)
+                                                        Spacer()
+                                                        if let date = conversation.messages.last?.createdAt {
+                                                            Text(previewDate(date)).font(.caption).foregroundStyle(Color.muted).fixedSize()
+                                                        }
+                                                    }
+                                                    messagePreview(conversation)
                                                 }
-                                            } else {
-                                            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                                Text(profile.name).font(.headline).foregroundStyle(Color.ink)
-                                                Spacer()
-                                                if let date = conversation.messages.last?.createdAt { Text(previewDate(date)).font(.caption).foregroundStyle(Color.muted).fixedSize() }
                                             }
+                                            if typeSize.isAccessibilitySize { Spacer(minLength: 0) }
+                                            if conversation.unreadCount > 0 {
+                                                Text("\(conversation.unreadCount)").font(.caption2.bold()).foregroundStyle(Color.onPlum).padding(7).background(Color.plum, in: Circle()).accessibilityLabel("\(conversation.unreadCount) unread messages")
                                             }
-                                            Text(conversation.preview).font(.subheadline).foregroundStyle(Color.muted).lineLimit(typeSize.isAccessibilitySize ? nil : 2).multilineTextAlignment(.leading)
                                         }
-                                        if conversation.unreadCount > 0 {
-                                            Text("\(conversation.unreadCount)").font(.caption2.bold()).foregroundStyle(Color.onPlum).padding(7).background(Color.plum, in: Circle()).accessibilityLabel("\(conversation.unreadCount) unread messages")
-                                        }
+                                        if typeSize.isAccessibilitySize { messagePreview(conversation) }
                                     }.padding(.vertical, 18)
                                 }.buttonStyle(KindredPressStyle()).accessibilityIdentifier("conversation-\(conversation.memberID)")
                                 if conversation.id != visibleConversations.last?.id {
-                                    Divider().padding(.leading, 86)
+                                    Divider().padding(.leading, typeSize.isAccessibilitySize ? 0 : 86)
                                 }
                             }
                         }
@@ -98,6 +113,19 @@ struct ChatsView: View {
             .refreshable { await store.refreshActivity() }
             .background(Color.paper).scrollEdgeEffectStyle(.hard, for: .bottom).modifier(StatusAreaProtection()).toolbar(.hidden, for: .navigationBar)
     }
+    private func messagePreview(_ conversation: Conversation) -> some View {
+        let draft = store.draft(for: conversation.id).trimmed
+        return Group {
+            if draft.isEmpty {
+                Text(conversation.preview)
+            } else {
+                let excerpt = draft.split(whereSeparator: \.isNewline).joined(separator: " ")
+                Text("\(Text("Draft").fontWeight(.semibold).foregroundStyle(Color.plum)) · \(excerpt)")
+            }
+        }
+        .font(.subheadline).foregroundStyle(Color.muted)
+        .lineLimit(2).multilineTextAlignment(.leading)
+    }
     private func previewDate(_ date: Date) -> String {
         Calendar.current.isDateInToday(date) ? date.formatted(date: .omitted, time: .shortened) : date.formatted(date: .abbreviated, time: .omitted)
     }
@@ -110,7 +138,6 @@ struct ConversationView: View {
         nonmutating set { store.updateDraft(newValue, conversationID: conversationID) }
     }
     @FocusState private var composing: Bool
-    @State private var showStarters = false
     @State private var pendingStarter: String?
     @State private var historyAnchor: String?
     @State private var nearLatestMessage = true
@@ -122,17 +149,23 @@ struct ConversationView: View {
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(spacing: 20) {
-                            VStack(spacing: 10) {
-                                Avatar(profile: profile, size: 80)
-                                Text("A little hello to \(profile.name)").font(.title3.weight(.semibold))
-                                NavigationLink("View profile") { ProfileDetailView(memberID: profile.id) }.font(.subheadline).frame(minHeight: 44)
-                            }.frame(maxWidth: .infinity).padding(.vertical, 18)
                             if conversation.messages.isEmpty {
-                                Text("Your conversation starts here").font(.headline).accessibilityAddTraits(.isHeader)
-                                Text(store.isDemoSession ? "A thoughtful question is enough. This demo won't generate replies." : "Start with a hello or ask something about their profile.").font(.subheadline).foregroundStyle(Color.muted)
-                            }
-                            if !profile.conversationStarters.isEmpty && showStarters {
-                                starterIdeas(profile).id("starterIdeas")
+                                if let starter = profile.conversationStarters.first {
+                                    VStack(alignment: .leading, spacing: 12) {
+                                        Text(starter.question).font(.caption.weight(.semibold)).foregroundStyle(Color.plum)
+                                        Text("“\(starter.answer)”").font(.body)
+                                        Divider()
+                                        Text(starter.draft).font(.headline)
+                                        Button("Use this question") { chooseStarter(starter) }
+                                            .frame(minHeight: 44)
+                                            .accessibilityHint("Fills the message field for you to edit.")
+                                            .accessibilityIdentifier("starter-\(starter.id)")
+                                    }
+                                    .padding(20).frame(maxWidth: .infinity, alignment: .leading)
+                                    .background(Color.sand, in: RoundedRectangle(cornerRadius: 24))
+                                } else {
+                                    Text("Say hello to \(profile.name)").font(.headline)
+                                }
                             }
                             if conversation.hasOlderMessages == true {
                                 VStack(spacing: 8) {
@@ -173,12 +206,12 @@ struct ConversationView: View {
                             }
                             Color.clear.frame(height: 1).id("bottom")
                         }.padding(20)
-                            .contentShape(Rectangle())
-                            .onTapGesture { composing = false }
                     }
+                        .contentShape(Rectangle())
+                        .onTapGesture { composing = false }
                         .accessibilityIdentifier("conversationHistory")
                         .scrollDismissesKeyboard(.interactively)
-                        .defaultScrollAnchor(.bottom, for: .initialOffset)
+                        .defaultScrollAnchor(conversation.messages.isEmpty ? .top : .bottom, for: .initialOffset)
                         .defaultScrollAnchor(.top, for: .alignment)
                         .onScrollGeometryChange(for: Bool.self) { geometry in
                             geometry.contentSize.height - geometry.visibleRect.maxY < 100
@@ -200,34 +233,37 @@ struct ConversationView: View {
                             if !store.isDemoSession { store.markRead(conversationID) }
                             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { proxy.scrollTo("bottom", anchor: .bottom) }
                         }
-                        .onChange(of: showStarters) { _, shown in
-                            if shown { composing = false; proxy.scrollTo("starterIdeas", anchor: .top) }
-                        }
                         .onChange(of: composing) { _, focused in
-                            if focused { showStarters = false; proxy.scrollTo("bottom", anchor: .bottom) }
+                            if focused { proxy.scrollTo("bottom", anchor: .bottom) }
                         }
-                        .onAppear { store.markRead(conversationID); showStarters = conversation.messages.isEmpty && draft.isEmpty }
+                        .onAppear { store.markRead(conversationID) }
                         .onDisappear { composing = false }
                     .safeAreaInset(edge: .bottom) {
                         VStack(spacing: 8) {
-                            if !profile.conversationStarters.isEmpty && !composing {
-                                Button(showStarters ? "Hide conversation ideas" : "Conversation ideas") { showStarters.toggle() }
-                                    .font(.subheadline.weight(.medium)).frame(minHeight: 44)
-                                    .accessibilityHint("Optional questions based on their profile. Choosing one fills a draft.")
-                                    .accessibilityIdentifier("conversationIdeas")
-                            }
                             HStack(alignment: .bottom, spacing: 10) {
+                                if !conversation.messages.isEmpty && !composing && !profile.conversationStarters.isEmpty {
+                                    Menu {
+                                        ForEach(profile.conversationStarters) { starter in
+                                            Button(starter.draft) { chooseStarter(starter) }
+                                                .accessibilityIdentifier("starter-\(starter.id)")
+                                        }
+                                    } label: {
+                                        Text("Ideas").font(.footnote.weight(.semibold))
+                                            .frame(minWidth: 44, minHeight: 44)
+                                    }
+                                    .accessibilityLabel("Conversation ideas")
+                                    .accessibilityIdentifier("conversationIdeas")
+                                }
                                 TextField("Write a message…", text: Binding(get: { draft }, set: { draft = $0 }), axis: .vertical).lineLimit(1...5).focused($composing)
                                     .padding(.horizontal, 16).padding(.vertical, 13).background(Color.surface, in: RoundedRectangle(cornerRadius: 24)).accessibilityIdentifier("messageComposer")
                                     .accessibilityAction(named: "Dismiss keyboard") { composing = false }
                                 Button {
                                     if store.isDemoSession {
-                                        if store.send(draft, conversationID: conversationID) { draft = ""; showStarters = false }
+                                        if store.send(draft, conversationID: conversationID) { draft = "" }
                                     } else {
                                         let text = draft
                                         Task {
                                             if await store.sendLive(text, conversationID: conversationID) {
-                                                showStarters = false
                                                 proxy.scrollTo("bottom", anchor: .bottom)
                                             }
                                         }
@@ -252,7 +288,20 @@ struct ConversationView: View {
             }
         }.background(Color.paper).navigationTitle(conversation.flatMap { store.member($0.memberID)?.name } ?? "Conversation").navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if let conversation { ToolbarItem(placement: .topBarTrailing) { SafetyMenu(memberID: conversation.memberID) } }
+                if let conversation, let profile = store.member(conversation.memberID) {
+                    ToolbarItem(placement: .principal) {
+                        NavigationLink { ProfileDetailView(memberID: profile.id) } label: {
+                            HStack(spacing: 8) {
+                                Avatar(profile: profile, size: 30).accessibilityHidden(true)
+                                Text(profile.name).font(.headline).lineLimit(1)
+                            }
+                            .frame(minHeight: 44).contentShape(Rectangle())
+                        }
+                        .accessibilityLabel("View \(profile.name)’s profile")
+                        .accessibilityIdentifier("chatMemberProfile")
+                    }
+                    ToolbarItem(placement: .topBarTrailing) { SafetyMenu(memberID: conversation.memberID) }
+                }
             }
             .alert("Replace your draft?", isPresented: Binding(get: { pendingStarter != nil }, set: { if !$0 { pendingStarter = nil } })) {
                 Button("Use suggestion") { if let text = pendingStarter { useStarter(text) }; pendingStarter = nil }
@@ -261,28 +310,11 @@ struct ConversationView: View {
     }
     private func useStarter(_ text: String) {
         draft = text
-        showStarters = false
         composing = true
     }
-    private func starterIdeas(_ profile: MemberProfile) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Start with their story").font(.headline)
-            Text("Choose an idea, then make it your own.").font(.subheadline).foregroundStyle(Color.muted)
-            ForEach(Array(profile.conversationStarters.enumerated()), id: \.element.id) { index, starter in
-                if index > 0 { Divider() }
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(starter.question).font(.caption.weight(.semibold)).foregroundStyle(Color.plum)
-                    Text(starter.answer).font(.subheadline).fixedSize(horizontal: false, vertical: true)
-                    Button("Ask about this") {
-                        if draft.trimmed.isEmpty { useStarter(starter.draft) }
-                        else { pendingStarter = starter.draft }
-                    }.font(.subheadline.weight(.semibold)).frame(minHeight: 44)
-                        .accessibilityLabel("Ask about \(starter.question)")
-                        .accessibilityHint("Fills a draft for you to edit. Does not send it.")
-                        .accessibilityIdentifier("starter-\(starter.id)")
-                }
-            }
-        }.padding(20).frame(maxWidth: .infinity, alignment: .leading).background(Color.sand, in: RoundedRectangle(cornerRadius: 24))
+    private func chooseStarter(_ starter: ConversationStarter) {
+        if draft.trimmed.isEmpty { useStarter(starter.draft) }
+        else { pendingStarter = starter.draft }
     }
 }
 struct MessageBubble: View {

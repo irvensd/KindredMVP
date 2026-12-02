@@ -15,7 +15,11 @@ struct LikesView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                PageHeader(eyebrow: "A little possibility", title: "Good feelings", subtitle: "Sometimes, the feeling is mutual.")
+                Text("Likes")
+                    .font(.largeTitle.weight(.semibold))
+                    .tracking(-1)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("likesTitle")
                 #if DEBUG
                 if store.isDemoSession && ProcessInfo.processInfo.arguments.contains("--test-plus-expiration") {
                     Button("Simulate Plus expiration") { store.demoPlusEnabled = false }
@@ -29,40 +33,48 @@ struct LikesView: View {
                     Text("Liked you").tag(true)
                     Text("Your likes").tag(false)
                 }.pickerStyle(.segmented).accessibilityIdentifier("likesSegment")
+                if showingIncoming { IncomingLikesSection() }
                 if profiles.isEmpty && !showingIncoming {
                     EmptyState(symbol: "heart", title: "Someone will catch your eye", message: "A photo, an answer, a little shared feeling. Save what catches your eye in Discover.")
                 } else {
                     ForEach([true, false], id: \.self) { matched in
                         let members = profiles.filter { store.isMatched($0.id) == matched }
                         if !members.isEmpty {
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text(matched ? "Mutual connections" : "Interest sent")
-                                    .font(.headline).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
-                                Text(matched ? "You both felt a connection. Start with hello." : "A little interest, with room to grow.")
-                                    .font(.subheadline).foregroundStyle(Color.muted)
-                            }
+                            Text(matched ? "Mutual connections" : "Interest sent")
+                                .font(.headline).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
                     ForEach(members) { profile in
+                        let details = showingIncoming ? [] : store.savedInterests(for: profile.id)
                         VStack(alignment: .leading, spacing: 0) {
                             NavigationLink { ProfileDetailView(memberID: profile.id) } label: {
-                                (dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 18)) : AnyLayout(HStackLayout(spacing: 18))) {
-                                    PhotoView(photo: profile.photos.first).frame(width: 110, height: 145).clipShape(RoundedRectangle(cornerRadius: 20))
-                                    VStack(alignment: .leading, spacing: 10) {
-                                        Text("\(profile.name), \(profile.age)").font(.title2.weight(.semibold)).foregroundStyle(Color.ink)
-                                        Text(profile.city).font(.subheadline).foregroundStyle(Color.muted)
-                                        Text(store.isMatched(profile.id) ? "Mutual interest" : "Awaiting mutual interest")
-                                            .font(.caption.weight(.semibold)).foregroundStyle(Color.plum)
-                                        Image(systemName: "arrow.up.right").foregroundStyle(Color.plum)
-                                    }.fixedSize(horizontal: false, vertical: true)
-                                    if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
-                                }
+                                let layout = dynamicTypeSize.isAccessibilitySize
+                                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+                                    : AnyLayout(HStackLayout(spacing: 14))
+                                layout {
+                                    if details.isEmpty {
+                                        PhotoView(photo: profile.photos.first).frame(width: 110, height: 145)
+                                            .clipShape(RoundedRectangle(cornerRadius: 20))
+                                    } else {
+                                        Avatar(profile: profile, size: 48)
+                                    }
+                                    VStack(alignment: .leading, spacing: 8) {
+                                        Text("\(profile.name), \(profile.age)").font(.title2.weight(.semibold))
+                                        if details.isEmpty {
+                                            Text(profile.city).font(.subheadline).foregroundStyle(Color.muted)
+                                        }
+                                    }
+                                    if !dynamicTypeSize.isAccessibilitySize {
+                                        Spacer(minLength: 0)
+                                        Image(systemName: "arrow.up.right").accessibilityHidden(true)
+                                    }
+                                }.foregroundStyle(Color.ink).contentShape(Rectangle())
                             }.buttonStyle(KindredPressStyle())
-                            if !showingIncoming {
-                                ForEach(store.savedInterests(for: profile.id)) { detail in
+                            if !details.isEmpty {
+                                ForEach(details) { detail in
                                     NavigationLink {
                                         ProfileDetailView(memberID: profile.id, savedTarget: detail.target)
                                     } label: {
                                         HStack {
-                                            SavedInterestDetail(detail: detail)
+                                            SavedInterestDetail(detail: detail, leadsWithContent: true)
                                             Image(systemName: "chevron.right")
                                                 .font(.caption).foregroundStyle(Color.muted)
                                                 .accessibilityHidden(true)
@@ -70,20 +82,21 @@ struct LikesView: View {
                                     }
                                     .buttonStyle(KindredPressStyle())
                                     .accessibilityHint(detail.photo == nil ? "Opens this answer in the profile" : "Opens this photo in the profile")
-                                    .padding(.top, 18)
+                                    .padding(.top, 12)
                                 }
+                                Text(profile.city).font(.subheadline).foregroundStyle(Color.muted).padding(.top, 12)
                             }
                             Divider().padding(.vertical, 18)
                             if store.isMatched(profile.id) && dynamicTypeSize.isAccessibilitySize {
                                 unmatchButton(profile)
                                     .padding(.bottom, 12)
                             }
-                            if let conversation = store.conversations.first(where: { $0.memberID == profile.id }) {
+                            if matched, let conversation = store.conversations.first(where: { $0.memberID == profile.id }) {
                                 NavigationLink { ConversationView(conversationID: conversation.id) } label: {
-                                    Label("Say hello", systemImage: "bubble.left")
+                                    Label(conversation.messages.isEmpty ? "Say hello" : "Open chat", systemImage: "bubble.left")
                                         .font(.headline).frame(maxWidth: .infinity, minHeight: 44)
                                 }.buttonStyle(.borderedProminent).tint(Color.plum).foregroundStyle(Color.onPlum)
-                                    .accessibilityLabel("Say hello to \(profile.name)")
+                                    .accessibilityLabel(conversation.messages.isEmpty ? "Say hello to \(profile.name)" : "Open chat with \(profile.name)")
                                     .accessibilityIdentifier("sayHello-\(profile.id)")
                             }
                             if !showingIncoming {
@@ -105,7 +118,6 @@ struct LikesView: View {
                         }
                     }
                 }
-                if showingIncoming { IncomingLikesSection() }
                 if store.isDemoSession { NoteCard(symbol: "sparkles", text: showingIncoming ? "Demo likes · Liking back opens a local chat. No notifications are sent." : "Demo likes reset on relaunch. Removing interest keeps your connection and chat.") }
             }.padding(24)
         }.modifier(UnmatchConfirmation(memberID: $unmatchID))
@@ -171,6 +183,9 @@ private struct IncomingLikesSection: View {
                             }
                         }
                     } else {
+                        PrimaryButton(title: "See who likes you with Plus", symbol: textSize.isAccessibilitySize ? nil : "heart") {
+                            store.isShowingPlus = true
+                        }
                         LazyVGrid(columns: columns, spacing: 14) {
                             ForEach(0..<min(count, 4), id: \.self) { _ in
                                 RoundedRectangle(cornerRadius: 20).fill(Color.sand).frame(height: 128)
@@ -181,9 +196,6 @@ private struct IncomingLikesSection: View {
                                     }
                             }
                         }.accessibilityHidden(true)
-                        PrimaryButton(title: "See who likes you", symbol: textSize.isAccessibilitySize ? nil : "heart") {
-                            store.isShowingPlus = true
-                        }
                     }
                 } else {
                     Text("You haven’t received any new likes yet.").foregroundStyle(Color.muted)
@@ -202,6 +214,7 @@ private struct IncomingLikesSection: View {
                         .clipShape(RoundedRectangle(cornerRadius: 14)).accessibilityHidden(true)
                     Text("\(profile.name), \(profile.age)").font(.headline).foregroundStyle(Color.ink)
                 }
+                .contentShape(Rectangle())
             }.buttonStyle(KindredPressStyle())
             Button("Like back") { store.like(profile.id) }
                 .buttonStyle(.borderedProminent).tint(Color.plum)

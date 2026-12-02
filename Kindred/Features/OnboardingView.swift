@@ -72,11 +72,19 @@ struct OnboardingView: View {
             }
         case 2:
             VStack(alignment: .leading, spacing: 22) {
-                TextField("City or general area", text: $store.onboarding.city).textContentType(.addressCity).padding(18).background(Color.surface, in: RoundedRectangle(cornerRadius: 18)).accessibilityIdentifier("city")
+                VStack(alignment: .leading, spacing: 8) {
+                    TextField("City, state", text: $store.onboarding.city)
+                        .textContentType(.addressCity).padding(18)
+                        .background(Color.surface, in: RoundedRectangle(cornerRadius: 18))
+                        .accessibilityIdentifier("city")
+                    HomeCitySuggestions(city: $store.onboarding.city)
+                    if store.isDemoSession, !store.onboarding.city.trimmed.isEmpty, SearchCity.matching(store.onboarding.city) == nil {
+                        Text("The demo searches near Chicago for unlisted cities.").font(.footnote).foregroundStyle(Color.muted)
+                    }
+                }
                 Text("I'm looking for").font(.headline)
                 selectionRows(Intention.allCases, selected: store.onboarding.intention) { store.onboarding.intention = $0 }
                 DisclosureGroup("Within \(store.onboarding.radiusMiles) miles · adjust") { RadiusControl(value: $store.onboarding.radiusMiles).padding(.top, 12) }
-                Text(store.isDemoSession ? "No precise location needed. Demo distances are sample values around Chicago." : "Enter your general area. No precise location is needed.").font(.footnote).foregroundStyle(Color.muted)
             }
         default:
             PhotoEditor(photos: $store.onboarding.photos, showsDemoPortraits: store.isDemoSession)
@@ -127,6 +135,48 @@ struct OnboardingView: View {
         }
     }
 }
+struct HomeCitySuggestions: View {
+    @Binding var city: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let supported = SearchCity.matching(city) {
+                Text("Searching near \(supported.rawValue) includes other supported cities within your radius.")
+            } else {
+                let suggestions = SearchCity.suggestions(for: city)
+                if city.trimmed.isEmpty {
+                    Text("Choose a supported city for radius matching, or enter your own city and state for same-city matching.")
+                } else {
+                    Text("If you keep this entry, searching near home matches only members who entered the same city. For radius matching, select a supported city.")
+                }
+                if suggestions.isEmpty {
+                    Menu("Browse supported cities") {
+                        ForEach(SearchCity.allCases) { suggestion in
+                            Button(suggestion.rawValue) { select(suggestion) }
+                        }
+                    }.frame(minHeight: 44)
+                } else {
+                    ForEach(suggestions) { suggestion in
+                        Button { select(suggestion) } label: {
+                            Text(suggestion.rawValue).fontWeight(.semibold)
+                                .foregroundStyle(Color.plum).frame(minHeight: 44)
+                        }.accessibilityIdentifier("suggestCity-\(suggestion.rawValue)")
+                    }
+                }
+            }
+        }
+        .font(.footnote)
+        .foregroundStyle(Color.muted)
+        .buttonStyle(.borderless)
+        .tint(Color.plum)
+    }
+
+    private func select(_ suggestion: SearchCity) {
+        city = suggestion.rawValue
+        dismissKeyboard()
+    }
+}
+
 struct GenderChoices: View {
     @Binding var selected: Set<Gender>
     var body: some View {

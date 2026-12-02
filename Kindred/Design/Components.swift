@@ -123,10 +123,13 @@ struct PhotoGallery: View {
                         .background {
                             LinearGradient(stops: [
                                 .init(color: .clear, location: 0),
-                                .init(color: .black.opacity(0.68), location: 0.15),
+                                .init(color: .black.opacity(0.07), location: 0.14),
+                                .init(color: .black.opacity(0.32), location: 0.30),
+                                .init(color: .black.opacity(0.62), location: 0.48),
+                                .init(color: .black.opacity(0.79), location: 0.70),
                                 .init(color: .black.opacity(0.92), location: 1)
                             ], startPoint: .top, endPoint: .bottom)
-                            .padding(.top, -40)
+                            .padding(.top, -72)
                         }.allowsHitTesting(false)
                 }
                 VStack {
@@ -256,6 +259,7 @@ struct KindredPressStyle: ButtonStyle {
 
 struct SavedInterestDetail: View {
     let detail: SavedInterest
+    var leadsWithContent = false
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if let photo = detail.photo {
@@ -263,10 +267,13 @@ struct SavedInterestDetail: View {
                     PhotoView(photo: photo).frame(width: 60, height: 76)
                         .clipShape(RoundedRectangle(cornerRadius: 12))
                     VStack(alignment: .leading, spacing: 5) {
-                        Text("You noticed").font(.caption).foregroundStyle(Color.muted)
+                        if !leadsWithContent { Text("You noticed").font(.caption).foregroundStyle(Color.muted) }
                         Text(detail.title).font(.subheadline.weight(.medium)).foregroundStyle(Color.plum)
                     }
                 }
+            } else if leadsWithContent, let answer = detail.answer {
+                Text("“\(answer)”").font(.body).foregroundStyle(Color.ink)
+                Text(detail.title).font(.caption).foregroundStyle(Color.muted)
             } else {
                 Text("You connected with").font(.caption).foregroundStyle(Color.muted)
                 Text(detail.title).font(.subheadline.weight(.medium)).foregroundStyle(Color.plum)

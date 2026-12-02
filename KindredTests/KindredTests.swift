@@ -431,7 +431,7 @@ struct KindredTests {
         #expect(p.faith == FaithPreferences())
         #expect(p.conversationStarters.count == 1)
         #expect(p.conversationStarters[0].answer == p.prompts[0].answer)
-        #expect(p.conversationStarters[0].draft.contains(p.prompts[0].question))
+        #expect(p.conversationStarters[0].draft == "What would your perfect Sabbath afternoon look like this week?")
     }
     @Test func exactAdultBoundaryAndFutureDate() {
         let reference = date(2026, 10, 13)
@@ -566,6 +566,21 @@ struct KindredTests {
         #expect(SearchCity.chicago.miles(to: .chicago) == 0)
         #expect(SearchCity.chicago.miles(to: .atlanta) > 500)
         #expect(SearchCity.chicago.miles(to: .atlanta) == SearchCity.atlanta.miles(to: .chicago))
+    }
+
+    @Test func homeCitySuggestionsPreserveCustomLocations() {
+        #expect(SearchCity.suggestions(for: "  oAk p ") == [.oakPark])
+        #expect(SearchCity.matching(" CHICAGO, il ") == .chicago)
+        #expect(SearchCity.suggestions(for: "Chicago, IL").isEmpty)
+        #expect(SearchCity.suggestions(for: " ").isEmpty)
+        #expect(SearchCity.matching("Chicago") == nil)
+        var draft = OnboardingDraft()
+        draft.city = " Naperville, IL "
+        draft.intention = .intentional
+        #expect(SearchCity.suggestions(for: draft.city).isEmpty)
+        #expect(draft.validationError(step: 2) == nil)
+        #expect(draft.profile().city == "Naperville, IL")
+        #expect(DiscoveryPreferences.defaults(forHomeCity: draft.city).useHomeCityForSearch)
     }
 
     @Test func discoveryFiltersAgeGenderAndCityCenterDistance() {

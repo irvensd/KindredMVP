@@ -23,16 +23,22 @@ final class KindredUITests: XCTestCase {
         launch(options: ["--test-plus-expiration", "--reduce-motion"])
         let tabs = app.tabBars.firstMatch
         let keepDiscovering = app.buttons["matchKeepDiscovering"]
-        XCTAssertTrue(tapAndWait(app.buttons["likeProfile"], for: keepDiscovering))
+        let amara = app.buttons["Like back Amara"]
+        XCTAssertTrue(tapAndWait(tabs.buttons["Likes"], for: amara))
+        XCTAssertTrue(tapAndWait(amara, for: keepDiscovering))
         keepDiscovering.tap()
 
         let likeBack = app.buttons["Like back June"]
         let pass = app.buttons["Pass on June"]
-        let unlock = app.buttons["See who likes you"]
+        let unlock = app.buttons["See who likes you with Plus"]
         let sayHello = app.buttons["sayHello-amara"]
-        XCTAssertTrue(tapAndWait(tabs.buttons["Likes"], for: sayHello))
+        let mutual = app.staticTexts["Mutual connections"]
+        XCTAssertTrue(tapAndWait(tabs.buttons["Likes"], for: mutual))
+        XCTAssertFalse(amara.exists)
+        XCTAssertTrue(sayHello.exists)
         reveal(likeBack)
         XCTAssertTrue(likeBack.exists)
+        XCTAssertLessThanOrEqual(likeBack.frame.maxY, mutual.frame.minY)
         XCTAssertTrue(pass.exists)
         XCTAssertFalse(unlock.exists)
 
@@ -48,6 +54,7 @@ final class KindredUITests: XCTestCase {
         XCTAssertFalse(pass.exists)
         XCTAssertFalse(app.staticTexts["June, 27"].exists)
         XCTAssertTrue(sayHello.exists)
+        XCTAssertLessThanOrEqual(unlock.frame.maxY, mutual.frame.minY)
 
         let remaining = app.buttons["12 likes left"]
         XCTAssertTrue(tapAndWait(tabs.buttons["Discover"], for: remaining))
@@ -62,19 +69,15 @@ final class KindredUITests: XCTestCase {
     func testLockedLikesDarkModeLargestTextAndAccessibility() {
         launch(options: ["--locked-likes-demo", "--dark", "--largest-text", "--reduce-motion"])
         let count = app.staticTexts["2 people like you"]
-        let upgrade = app.buttons["See who likes you"]
+        let upgrade = app.buttons["See who likes you with Plus"]
         XCTAssertTrue(tapAndWait(app.tabBars.buttons["Likes"], for: count))
-        capture("Locked Likes count and placeholders")
-
+        XCTAssertEqual(app.staticTexts["likesTitle"].label, "Likes")
         let tabBar = app.tabBars.firstMatch
-        for _ in 0..<8 {
-            if upgrade.isHittable, upgrade.frame.maxY < tabBar.frame.minY { break }
-            app.swipeUp()
-        }
+        XCTAssertLessThanOrEqual(count.frame.maxY, upgrade.frame.minY)
         XCTAssertTrue(upgrade.isHittable)
         XCTAssertLessThanOrEqual(upgrade.frame.maxY, tabBar.frame.minY)
         XCTAssertGreaterThanOrEqual(upgrade.frame.height, 44)
-        capture("Locked Likes placeholders and upgrade")
+        capture("Locked Likes count and upgrade above placeholders")
 
         let scroll = app.scrollViews.firstMatch
         let privateContent = scroll.descendants(matching: .any).matching(NSPredicate(
@@ -349,7 +352,7 @@ final class KindredUITests: XCTestCase {
         app.buttons["Close"].tap()
         XCTAssertTrue(monthly.waitForNonExistence(timeout: 8))
 
-        let unlock = app.buttons["See who likes you"]
+        let unlock = app.buttons["See who likes you with Plus"]
         XCTAssertTrue(tapAndWait(tabBar.buttons["Likes"], for: app.buttons["Liked you"]))
         reveal(unlock)
         XCTAssertFalse(app.buttons["Like back Amara"].exists)
@@ -411,7 +414,7 @@ final class KindredUITests: XCTestCase {
             confirm.tap()
             XCTAssertTrue(app.staticTexts["Conversation unavailable"].waitForExistence(timeout: 3))
             app.navigationBars.buttons.element(boundBy: 0).tap()
-            XCTAssertTrue(app.staticTexts["Say hello"].waitForExistence(timeout: 8))
+            XCTAssertTrue(app.staticTexts["chatsTitle"].waitForExistence(timeout: 8))
             XCTAssertFalse(chat.exists)
             XCTAssertTrue(tapAndWait(app.tabBars.buttons["Likes"], for: app.buttons["Liked you"]))
             XCTAssertFalse(app.buttons["unmatch-amara"].exists)
@@ -1084,17 +1087,28 @@ final class KindredUITests: XCTestCase {
         composer.typeText("A question for Eli")
         dismissChatKeyboard()
         XCTAssertTrue(tapAndWait(back, for: eli))
+        let draftPreview = eli.staticTexts["Draft · A question for Eli"]
+        XCTAssertTrue(draftPreview.exists)
         XCTAssertTrue(tapAndWait(app.tabBars.buttons["You"], for: app.buttons["editProfile"]))
         XCTAssertTrue(tapAndWait(chats, for: eli))
+        XCTAssertTrue(draftPreview.exists)
+        capture("Draft in Chats")
         XCTAssertTrue(tapAndWait(eli, for: composer))
         XCTAssertEqual(composer.value as? String, "A question for Eli")
         capture("Restored conversation draft")
         app.buttons["sendMessage"].tap()
         XCTAssertTrue(app.staticTexts["A question for Eli"].waitForExistence(timeout: 5))
         XCTAssertTrue(tapAndWait(back, for: eli))
+        let sentPreview = eli.staticTexts["You: A question for Eli"]
+        XCTAssertTrue(sentPreview.exists)
         XCTAssertTrue(tapAndWait(eli, for: composer))
         XCTAssertFalse(app.buttons["sendMessage"].isEnabled)
         XCTAssertTrue(app.staticTexts["A question for Eli"].exists)
+        composer.tap()
+        composer.typeText("Maybe")
+        composer.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 5))
+        dismissChatKeyboard()
+        XCTAssertTrue(tapAndWait(back, for: sentPreview))
     }
 
     func testProfileErrorsScrollAndClearWhenCorrected() {
@@ -1264,7 +1278,7 @@ final class KindredUITests: XCTestCase {
                 return
             }
             let likes = app.tabBars.buttons["Likes"]
-            let likesHeader = app.staticTexts["Good feelings"]
+            let likesHeader = app.staticTexts["likesTitle"]
             likes.tap()
             if !likesHeader.waitForExistence(timeout: 3), !likes.isSelected { likes.tap() }
             guard likesHeader.waitForExistence(timeout: 8) else {
@@ -1315,9 +1329,12 @@ final class KindredUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Female"].exists)
         app.buttons["Male"].tap()
         app.switches["Female"].coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap(); next()
-        let city = app.textFields["city"]; city.tap(); city.typeText("Chicago")
-        if app.buttons["Done"].exists { app.buttons["Done"].tap() }
-        app.buttons["A meaningful relationship"].tap(); next()
+        let city = app.textFields["city"]; city.tap(); city.typeText("Chic")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'If you keep this entry'")).firstMatch.exists)
+        let suggestion = app.buttons["suggestCity-Chicago, IL"]
+        reveal(suggestion); suggestion.tap()
+        XCTAssertEqual(city.value as? String, "Chicago, IL")
+        let intention = app.buttons["A meaningful relationship"]; reveal(intention); intention.tap(); next()
         XCTAssertTrue(app.staticTexts["4 of 4"].waitForExistence(timeout: 5))
         next(); XCTAssertTrue(app.staticTexts["onboardingError"].exists)
         let photo = app.buttons["Use demo portrait Amara"]; reveal(photo); photo.tap()
@@ -1369,6 +1386,17 @@ final class KindredUITests: XCTestCase {
         XCTAssertTrue(tapAndWait(app.tabBars.buttons["Likes"], for: yourLikes))
         yourLikes.tap()
         let saved = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Amara’s photo 2")).firstMatch
+        let chat = app.buttons["sayHello-amara"]
+        XCTAssertEqual(chat.label, "Say hello to Amara")
+        reveal(chat)
+        let composer = app.textFields["messageComposer"]
+        XCTAssertTrue(tapAndWait(chat, for: composer))
+        composer.tap()
+        composer.typeText("Where was that photo taken?")
+        app.buttons["sendMessage"].tap()
+        XCTAssertTrue(app.staticTexts["Where was that photo taken?"].waitForExistence(timeout: 5))
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertEqual(chat.label, "Open chat with Amara")
         reveal(saved); saved.tap()
         let gallery = app.scrollViews["memberProfileScroll"]
         XCTAssertEqual(gallery.staticTexts["photoPosition"].label, "Photo 2 of 2")
@@ -1739,18 +1767,23 @@ final class KindredUITests: XCTestCase {
         app.buttons["matchSayHello"].tap()
         XCTAssertTrue(app.navigationBars["Amara"].waitForExistence(timeout: 4))
         let starter = app.buttons["starter-amara-0"]
+        XCTAssertFalse(app.buttons["starter-amara-1"].exists)
+        XCTAssertFalse(app.buttons["conversationIdeas"].exists)
         for _ in 0..<4 { if starter.isHittable { break }; app.swipeDown() }
         XCTAssertTrue(starter.isHittable); starter.tap()
         let field = app.textFields["messageComposer"]
-        XCTAssertTrue((field.value as? String)?.contains("caught my eye") == true)
+        XCTAssertEqual(field.value as? String, "What would your perfect Sabbath afternoon look like this week?")
         XCTAssertEqual(app.staticTexts.matching(identifier: "messageDay").count, 0)
         app.buttons["sendMessage"].tap()
         XCTAssertTrue(app.staticTexts["messageDay"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.keyboards.firstMatch.exists, "Sending keeps the active composer ready")
-        dismissChatKeyboard(); capture("Conversation with date and saved message")
+        dismissChatKeyboard()
+        XCTAssertTrue(app.buttons["conversationIdeas"].isHittable)
+        XCTAssertFalse(starter.exists)
+        capture("Conversation with date and saved message")
         app.navigationBars.buttons.element(boundBy: 0).tap()
         XCTAssertEqual(app.buttons.matching(identifier: "conversation-amara").count, 1)
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'You: Hi Amara!'")).firstMatch.exists)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'You: What would your perfect Sabbath'")).firstMatch.exists)
         app.tabBars.buttons["Likes"].tap()
         XCTAssertTrue(app.buttons["sayHello-amara"].exists)
     }
@@ -1973,6 +2006,9 @@ final class KindredUITests: XCTestCase {
         launch()
         try showChats()
         app.buttons["conversation-eli"].tap()
+        let profile = app.buttons["chatMemberProfile"]
+        XCTAssertTrue(tapAndWait(profile, for: app.scrollViews["memberProfileScroll"]))
+        app.navigationBars.buttons.element(boundBy: 0).tap()
         let field = app.textFields["messageComposer"]; field.tap(); field.typeText("My own draft")
         dismissChatKeyboard(); app.buttons["conversationIdeas"].tap()
         let starter = app.buttons["starter-eli-0"]
@@ -1980,15 +2016,17 @@ final class KindredUITests: XCTestCase {
         starter.tap()
         app.buttons["Keep my draft"].tap()
         XCTAssertEqual(field.value as? String, "My own draft")
+        app.buttons["conversationIdeas"].tap()
         starter.tap(); app.buttons["Use suggestion"].tap()
-        XCTAssertTrue((field.value as? String)?.contains("Hi Eli!") == true)
+        XCTAssertEqual(field.value as? String, "What would your perfect Sabbath afternoon look like this week?")
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 3))
         XCTAssertFalse(starter.exists, "Choosing an idea returns attention to the editable draft")
         XCTAssertLessThanOrEqual(field.frame.maxY, app.keyboards.firstMatch.frame.minY + 1)
         capture("Conversation starter focused composer")
         dismissChatKeyboard()
         app.navigationBars.buttons.element(boundBy: 0).tap()
-        XCTAssertTrue(app.staticTexts["That sounds like my kind of afternoon. I'd bring something homemade!"].exists)
+        let preview = app.buttons["conversation-eli"].staticTexts["Draft · What would your perfect Sabbath afternoon look like this week?"]
+        XCTAssertTrue(preview.waitForExistence(timeout: 5))
     }
     private func dismissChatKeyboard() {
         XCTAssertFalse(app.navigationBars.buttons["Done"].exists)
@@ -1997,6 +2035,19 @@ final class KindredUITests: XCTestCase {
         let point = CGVector(dx: app.frame.width / 2, dy: (top + bottom) / 2 - app.frame.minY)
         app.coordinate(withNormalizedOffset: .zero).withOffset(point).tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+    }
+
+    func testLargestTextShowsFirstChatPreviewWithoutScrolling() throws {
+        launch(options: ["--dark", "--largest-text"])
+        try showChats()
+        XCTAssertEqual(app.staticTexts["chatsTitle"].label, "Chats")
+        XCTAssertTrue(app.staticTexts["Demo messages stay on this device."].exists)
+        let preview = app.buttons["conversation-eli"].staticTexts.matching(
+            NSPredicate(format: "label BEGINSWITH %@", "That sounds like my kind of afternoon.")
+        ).firstMatch
+        XCTAssertTrue(preview.isHittable)
+        capture("Chats before scrolling at largest text")
+        XCTAssertLessThanOrEqual(preview.frame.maxY, app.tabBars.firstMatch.frame.minY)
     }
 
     func testConversationKeyboardKeepsComposerVisible() throws {
