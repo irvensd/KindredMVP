@@ -128,23 +128,44 @@ struct RootView: View {
 struct MainTabs: View {
     @Environment(AppStore.self) private var store
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     private enum Destination: Hashable { case discover, likes, chats, you }
     @State private var selectedTab = Destination.discover
+    @State private var isDuo = false
     @State private var chatPath: [String] = []
     @State private var pendingConversation: String?
     var body: some View {
+        if #available(iOS 27.1, *) {
+            tabs.onHingeChange { _, context in
+                isDuo = context.hinge != nil
+            }
+        } else {
+            tabs
+        }
+    }
+
+    private var tabs: some View {
         @Bindable var store = store
-        TabView(selection: $selectedTab) {
-            Tab("Discover", systemImage: "sparkles", value: Destination.discover) { NavigationStack { DiscoverView(isActive: selectedTab == .discover) } }
+        let backgroundVisibility: Visibility = isDuo && !reduceTransparency ? .hidden : .automatic
+        return TabView(selection: $selectedTab) {
+            Tab("Discover", systemImage: "sparkles", value: Destination.discover) {
+                NavigationStack { DiscoverView(isActive: selectedTab == .discover) }
+                    .toolbarBackgroundVisibility(backgroundVisibility, for: .tabBar)
+            }
             Tab("Likes", systemImage: "heart", value: Destination.likes) {
                 NavigationStack { LikesView(isActive: selectedTab == .likes) }
+                    .toolbarBackgroundVisibility(backgroundVisibility, for: .tabBar)
             }.badge(store.unseenLikesCount)
             Tab("Chats", systemImage: "bubble.left.and.bubble.right", value: Destination.chats) {
                 NavigationStack(path: $chatPath) {
                     ChatsView().navigationDestination(for: String.self) { ConversationView(conversationID: $0) }
                 }
+                .toolbarBackgroundVisibility(backgroundVisibility, for: .tabBar)
             }.badge(store.conversations.reduce(0) { $0 + $1.unreadCount })
-            Tab("You", systemImage: "person.crop.circle", value: Destination.you) { NavigationStack { YouView() } }
+            Tab("You", systemImage: "person.crop.circle", value: Destination.you) {
+                NavigationStack { YouView() }
+                    .toolbarBackgroundVisibility(backgroundVisibility, for: .tabBar)
+            }
         }.tint(Color.plum)
             .task(id: scenePhase) {
                 guard !store.isDemoSession, scenePhase == .active else { return }

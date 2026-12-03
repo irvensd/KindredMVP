@@ -82,6 +82,7 @@ struct PhotoGallery: View {
     var showIdentity = true
     var aspectRatio: CGFloat = 0.79
     var allowsPaging = true
+    var canvasWidth: CGFloat? = nil
     @Binding var selection: Int
     @State private var photoDirection: CGFloat = 1
     private var currentPhoto: ProfilePhoto? { profile.photos.indices.contains(selection) ? profile.photos[selection] : nil }
@@ -140,7 +141,10 @@ struct PhotoGallery: View {
                     }.padding(16)
                     Spacer()
                 }
-            }.aspectRatio(aspectRatio, contentMode: .fit).clipShape(RoundedRectangle(cornerRadius: 28))
+            }
+            .aspectRatio(aspectRatio, contentMode: .fit)
+            .frame(width: canvasWidth, height: canvasWidth.map { $0 / aspectRatio })
+            .clipShape(RoundedRectangle(cornerRadius: 28))
             if typeSize.isAccessibilitySize {
                 if profile.isDemo { SampleBadge() }
                 identity(color: .ink)

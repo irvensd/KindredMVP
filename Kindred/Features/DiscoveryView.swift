@@ -14,6 +14,36 @@ struct DiscoverCopy {
     }
 }
 
+private struct DiscoveryColumns: Equatable {
+    static let margin: CGFloat = 24
+    private static let minimumColumnWidth: CGFloat = 284
+    let leadingWidth: CGFloat
+    let spacing: CGFloat
+
+    var portraitWidth: CGFloat { min(320, leadingWidth) }
+
+    init?(viewport: GeometryProxy) {
+        let contentWidth = viewport.size.width - 2 * Self.margin
+        let gutter: CGFloat = 24
+        guard contentWidth >= 2 * Self.minimumColumnWidth + gutter else { return nil }
+
+        if #available(iOS 27.1, *),
+           let hinge = viewport.reservedRegions(kind: .division, options: .includeInactive).first(where: {
+               $0.frame.height > $0.frame.width && $0.frame.midX > 0 && $0.frame.midX < viewport.size.width
+           }) {
+            let leadingClearance = max(gutter / 2, hinge.margins.leading)
+            let trailingClearance = max(gutter / 2, hinge.margins.trailing)
+            leadingWidth = hinge.frame.minX - Self.margin - leadingClearance
+            spacing = hinge.frame.width + leadingClearance + trailingClearance
+            guard leadingWidth >= Self.minimumColumnWidth,
+                  contentWidth - leadingWidth - spacing >= Self.minimumColumnWidth else { return nil }
+        } else {
+            leadingWidth = (contentWidth - gutter) / 2
+            spacing = gutter
+        }
+    }
+}
+
 struct DiscoverView: View {
     var isActive = true
     @Environment(\.scenePhase) private var scenePhase
@@ -22,6 +52,7 @@ struct DiscoverView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.kindredReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var columns: DiscoveryColumns?
     @State private var showPreferences = false
     @AccessibilityFocusState private var preferencesFocused: Bool
     @State private var selectedID: String?
@@ -73,30 +104,8 @@ struct DiscoverView: View {
                     }.buttonStyle(KindredPressStyle()).foregroundStyle(Color.plum)
                 }
                 if let profile = current {
-                    VStack(alignment: .leading, spacing: 18) {
-                        DiscoveryPortrait(profile: profile, selectedPhoto: $selectedPhoto, isLiked: store.isLiked(profile.id), next: skip, interested: { store.like(profile.id) })
-                        if let prompt = profile.prompts.first(where: { !$0.answer.trimmed.isEmpty }) {
-                            PromptCard(prompt: prompt, memberID: profile.id)
-                        }
-                        ViewThatFits(in: .horizontal) {
-                            HStack {
-                            if store.isDemoSession { Label("Seventh-day Adventist", systemImage: "leaf").font(.footnote.weight(.medium)).foregroundStyle(Color.plum) }
-                            Spacer()
-                            Text("About \(profile.distanceMiles) mi from \(store.discoverySearchLocation)").font(.caption).foregroundStyle(Color.muted)
-                            }
-                            VStack(alignment: .leading, spacing: 10) {
-                                Text("Seventh-day Adventist").font(.footnote).foregroundStyle(Color.plum)
-                                Text("About \(profile.distanceMiles) mi from \(store.discoverySearchLocation)").font(.caption).foregroundStyle(Color.muted)
-                            }
-                        }
-                        DistancePreferencesSummary(profile: profile)
-                        Text(profile.bio).font(.body).lineSpacing(4).fixedSize(horizontal: false, vertical: true)
-                        if !profile.interests.isEmpty { InterestChips(interests: profile.interests) }
-                        NavigationLink { ProfileDetailView(memberID: profile.id, browsingPhoto: $selectedPhoto) } label: {
-                            HStack { Text("Meet \(profile.name)").font(.headline); Spacer(); Image(systemName: "arrow.up.right") }.padding(.vertical, 12)
-                        }.simultaneousGesture(TapGesture().onEnded { cancelAdvance() }).accessibilityIdentifier("openProfile")
-
-                    }.id(profile.id)
+                    introduction(profile)
+                        .id(profile.id)
                         .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(x: transitionDirection * 20)))
                 } else if store.isRefreshingDiscovery {
                     ProgressView("Finding introductions…").frame(maxWidth: .infinity)
@@ -135,14 +144,18 @@ struct DiscoverView: View {
                     }
                 }
                 if store.isDemoSession { NoteCard(symbol: "sparkles", text: "Demo experience · Fictional members and activity. AI-generated portraits.") }
-            }.padding(24)
-        }.background(Color.paper).scrollEdgeEffectStyle(.hard, for: .bottom).modifier(StatusAreaProtection()).toolbar(.hidden, for: .navigationBar)
+            }.padding(DiscoveryColumns.margin)
+        }
+            .onGeometryChange(for: DiscoveryColumns?.self) { DiscoveryColumns(viewport: $0) } action: { columns = $0 }
+            .background(Color.paper).scrollEdgeEffectStyle(.hard, for: .bottom).modifier(StatusAreaProtection()).toolbar(.hidden, for: .navigationBar)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if current != nil || undoName != nil {
                     let panelSpacing: CGFloat = 8
                     DiscoveryActionBar(name: current?.name, isLiked: current.map { store.isLiked($0.id) } ?? false, interestHint: copy.interestHint, undoName: undoName,
                                        next: skip, interested: { if let id = current?.id { store.like(id) } }, undo: undoSkip)
+                        .frame(maxWidth: columns?.portraitWidth)
                         .padding(.horizontal, 20)
+                        .frame(width: columns.map { $0.leadingWidth + 2 * DiscoveryColumns.margin })
                         .padding(.vertical, panelSpacing)
                         .background(alignment: .bottom) {
                             VStack(spacing: 0) {
@@ -156,6 +169,7 @@ struct DiscoverView: View {
                             .allowsHitTesting(false)
                             .accessibilityHidden(true)
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
             .onAppear { selectedID = current?.id }
@@ -176,6 +190,66 @@ struct DiscoverView: View {
             .sheet(isPresented: $showPreferences, onDismiss: { preferencesFocused = true }) { DiscoveryPreferencesView() }
         }
     }
+    @ViewBuilder
+    private func introduction(_ profile: MemberProfile) -> some View {
+        if let columns {
+            HStack(alignment: .top, spacing: columns.spacing) {
+                portrait(for: profile, photoWidth: columns.portraitWidth)
+                    .frame(width: columns.leadingWidth)
+                profileDetails(profile)
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 18) {
+                portrait(for: profile)
+                profileDetails(profile)
+            }
+        }
+    }
+
+    private func portrait(for profile: MemberProfile, photoWidth: CGFloat? = nil) -> some View {
+        DiscoveryPortrait(profile: profile, selectedPhoto: $selectedPhoto, isLiked: store.isLiked(profile.id),
+                          next: skip, interested: { store.like(profile.id) }, photoWidth: photoWidth)
+    }
+
+    private func profileDetails(_ profile: MemberProfile) -> some View {
+        VStack(alignment: .leading, spacing: 18) {
+            if let prompt = profile.prompts.first(where: { !$0.answer.trimmed.isEmpty }) {
+                PromptCard(prompt: prompt, memberID: profile.id)
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    if store.isDemoSession {
+                        Label("Seventh-day Adventist", systemImage: "leaf")
+                            .font(.footnote.weight(.medium)).foregroundStyle(Color.plum)
+                    }
+                    Spacer()
+                    distanceLabel(for: profile)
+                }
+                VStack(alignment: .leading, spacing: 10) {
+                    if store.isDemoSession {
+                        Text("Seventh-day Adventist").font(.footnote).foregroundStyle(Color.plum)
+                    }
+                    distanceLabel(for: profile)
+                }
+            }
+            DistancePreferencesSummary(profile: profile)
+            Text(profile.bio).font(.body).lineSpacing(4).fixedSize(horizontal: false, vertical: true)
+            if !profile.interests.isEmpty { InterestChips(interests: profile.interests) }
+            NavigationLink { ProfileDetailView(memberID: profile.id, browsingPhoto: $selectedPhoto) } label: {
+                HStack {
+                    Text("Meet \(profile.name)").font(.headline)
+                    Spacer()
+                    Image(systemName: "arrow.up.right")
+                }.padding(.vertical, 12)
+            }.simultaneousGesture(TapGesture().onEnded { cancelAdvance() }).accessibilityIdentifier("openProfile")
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func distanceLabel(for profile: MemberProfile) -> some View {
+        Text("About \(profile.distanceMiles) mi from \(store.discoverySearchLocation)")
+            .font(.caption).foregroundStyle(Color.muted)
+    }
+
     private func cancelAdvance() {
         advanceToken = UUID()
         advanceTask?.cancel()

@@ -1209,18 +1209,44 @@ final class KindredUITests: XCTestCase {
 
     func testDuoRemainingScreens() {
         launch()
-        for tab in ["Likes", "You", "Chats", "Discover"] {
+        let expectsRightRail = ProcessInfo.processInfo.environment["KINDRED_EXPECT_DUO_NAV"] == "1"
+        var previousTab: CGRect?
+        for (tab, titleID) in [("Discover", "For you"), ("Likes", "likesTitle"), ("Chats", "chatsTitle"), ("You", "Your story")] {
             let button = app.buttons[tab]
-            XCTAssertTrue(button.waitForExistence(timeout: 10))
-            button.tap()
+            XCTAssertTrue(tapAndWait(button, for: app.staticTexts[titleID]))
+            if expectsRightRail {
+                let frame = button.frame
+                XCTAssertGreaterThan(frame.minX, app.frame.midX)
+                if let previousTab {
+                    XCTAssertEqual(frame.midX, previousTab.midX, accuracy: 3)
+                    XCTAssertGreaterThan(frame.minY, previousTab.minY)
+                }
+                previousTab = frame
+            }
             capture("Duo review \(tab)")
         }
-        app.buttons["You"].tap()
+        XCTAssertTrue(tapAndWait(app.buttons["Discover"], for: app.staticTexts["For you"]))
+        let portrait = app.descendants(matching: .any).matching(identifier: "discoveryPortrait").firstMatch
+        let action = app.buttons["likeProfile"]
+        XCTAssertTrue(action.isHittable)
+        let discoverFrame = app.scrollViews.firstMatch.frame
+        if discoverFrame.width > discoverFrame.height {
+            let name = app.staticTexts["Amara, 28"]
+            let prompt = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "My ideal Sabbath afternoon")).firstMatch
+            XCTAssertTrue(portrait.exists)
+            XCTAssertTrue(name.exists)
+            XCTAssertTrue(prompt.exists)
+            XCTAssertGreaterThan(portrait.frame.width, 240)
+            XCTAssertGreaterThanOrEqual(portrait.frame.minY, app.buttons["discoveryPreferences"].frame.maxY)
+            XCTAssertLessThanOrEqual(name.frame.maxY, action.frame.minY)
+            XCTAssertGreaterThan(prompt.frame.minX, portrait.frame.maxX)
+        }
+        XCTAssertTrue(tapAndWait(app.buttons["You"], for: app.buttons["editProfile"]))
         let edit = app.buttons["editProfile"]; reveal(edit, attempts: 12); edit.tap()
         XCTAssertTrue(app.buttons["saveProfile"].waitForExistence(timeout: 5))
         capture("Duo review edit")
         app.buttons["Cancel"].tap()
-        app.buttons["Chats"].tap()
+        XCTAssertTrue(tapAndWait(app.buttons["Chats"], for: app.staticTexts["chatsTitle"]))
         let chat = app.buttons["conversation-eli"]; reveal(chat, attempts: 12); chat.tap()
         let field = app.textFields["messageComposer"]
         field.tap()
@@ -2062,10 +2088,12 @@ final class KindredUITests: XCTestCase {
     }
     private func dismissChatKeyboard() {
         XCTAssertFalse(app.navigationBars.buttons["Done"].exists)
-        let top = app.navigationBars.firstMatch.frame.maxY
-        let bottom = app.textFields["messageComposer"].frame.minY
-        let point = CGVector(dx: app.frame.width / 2, dy: (top + bottom) / 2 - app.frame.minY)
-        app.coordinate(withNormalizedOffset: .zero).withOffset(point).tap()
+        let history = app.scrollViews["conversationHistory"]
+        XCTAssertTrue(history.waitForExistence(timeout: 5))
+        // Tap within one half of the inner display, away from its hinge.
+        let frame = history.frame
+        let tapX = frame.width > frame.height ? 0.25 : 0.5
+        history.coordinate(withNormalizedOffset: CGVector(dx: tapX, dy: 0.35)).tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
     }
 

@@ -10,6 +10,7 @@ struct DiscoveryPortrait: View {
     let isLiked: Bool
     let next: () -> Void
     let interested: () -> Void
+    var photoWidth: CGFloat? = nil
     @State private var portraitWidth: CGFloat = 350
     @State private var swipe = DiscoverySwipe()
     @State private var trackingDrag = false
@@ -24,7 +25,7 @@ struct DiscoveryPortrait: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            PhotoGallery(profile: profile, aspectRatio: 0.9, allowsPaging: false, selection: $selectedPhoto)
+            PhotoGallery(profile: profile, aspectRatio: 0.9, allowsPaging: false, canvasWidth: photoWidth, selection: $selectedPhoto)
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { portraitWidth = $0 }
                 .overlay {
                     if abs(swipe.translation) > 14 {
@@ -83,7 +84,7 @@ struct DiscoveryPortrait: View {
                 Text("Swipe left for next · right if interested")
                     .font(.caption).foregroundStyle(Color.muted).accessibilityHidden(true)
             }
-        }
+        }.frame(width: photoWidth)
     }
     private func settle() {
         trackingDrag = false
