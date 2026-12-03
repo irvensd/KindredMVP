@@ -64,6 +64,11 @@ struct BackendAccount {
     }
 
     private static let transport = URLSession(configuration: .ephemeral)
+    var baseURL = BackendProject.url
+    var publishableKey = BackendProject.publishableKey
+    var sendRequest: @Sendable (URLRequest) async throws -> (Data, URLResponse) = { request in
+        try await transport.data(for: request)
+    }
 
     func signIn(email: String, password: String) async throws -> Session {
         let data = try await request("/auth/v1/token?grant_type=password", method: "POST",
@@ -419,7 +424,7 @@ struct BackendAccount {
     }
 
     private func request(_ path: String, method: String = "GET", body: Data? = nil, session: Session? = nil) async throws -> Data {
-        guard let baseURL = BackendProject.url, let key = BackendProject.publishableKey,
+        guard let baseURL, let key = publishableKey,
               let url = URL(string: path, relativeTo: baseURL) else { throw RequestError.missingConfiguration }
         var request = URLRequest(url: url)
         request.httpMethod = method
@@ -432,7 +437,7 @@ struct BackendAccount {
             request.setValue("resolution=ignore-duplicates", forHTTPHeaderField: "Prefer")
         }
         if method == "PATCH" { request.setValue("return=representation", forHTTPHeaderField: "Prefer") }
-        let (data, response) = try await Self.transport.data(for: request)
+        let (data, response) = try await sendRequest(request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
             if status == 429, let allowance = LikeAllowance.limitReached(in: data) {

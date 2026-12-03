@@ -1,5 +1,19 @@
 import SwiftUI
 
+struct DiscoverCopy {
+    let isDemoSession: Bool
+
+    var interestHint: String {
+        isDemoSession ? "Saves a demo like. No message is sent." : "Sends a like. If you both like each other, you can chat."
+    }
+
+    var filteredEmptyMessage: String {
+        isDemoSession
+            ? "Try adjusting your preferences to see more fictional profiles in this demo."
+            : "Try adjusting your age range, who you’d like to meet, or your search radius."
+    }
+}
+
 struct DiscoverView: View {
     var isActive = true
     @Environment(\.scenePhase) private var scenePhase
@@ -15,6 +29,7 @@ struct DiscoverView: View {
     @State private var lastPassedID: String?
     @State private var transitionDirection: CGFloat = 1
     private var current: MemberProfile? { store.discoveryProfiles.first { $0.id == selectedID } ?? store.discoveryProfiles.first }
+    private var copy: DiscoverCopy { DiscoverCopy(isDemoSession: store.isDemoSession) }
     var body: some View {
         ScrollViewReader { proxy in
         ScrollView {
@@ -107,7 +122,7 @@ struct DiscoverView: View {
                             else { Task { _ = await store.savePrivacyChanges(privacy) } }
                         }
                     case .filters:
-                        EmptyState(symbol: "slider.horizontal.3", title: "No profiles match your preferences", message: "None of the available fictional members fit your current age, gender and distance preferences. Adjust your filters to explore this demo circle.")
+                        EmptyState(symbol: "slider.horizontal.3", title: "No profiles match your preferences", message: copy.filteredEmptyMessage)
                         PrimaryButton(title: "Adjust preferences") { showPreferences = true }
                     case .seenEveryone:
                         EmptyState(symbol: "checkmark.circle", title: "You've seen everyone for now", message: store.isDemoSession ? "You've passed every available profile that fits your preferences. Revisit them or adjust your filters to explore further." : "There are no more profiles to browse with your current preferences.")
@@ -124,9 +139,23 @@ struct DiscoverView: View {
         }.background(Color.paper).scrollEdgeEffectStyle(.hard, for: .bottom).modifier(StatusAreaProtection()).toolbar(.hidden, for: .navigationBar)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if current != nil || undoName != nil {
-                    DiscoveryActionBar(name: current?.name, isLiked: current.map { store.isLiked($0.id) } ?? false, undoName: undoName,
+                    let panelSpacing: CGFloat = 8
+                    DiscoveryActionBar(name: current?.name, isLiked: current.map { store.isLiked($0.id) } ?? false, interestHint: copy.interestHint, undoName: undoName,
                                        next: skip, interested: { if let id = current?.id { store.like(id) } }, undo: undoSkip)
-                        .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 8)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, panelSpacing)
+                        .background(alignment: .bottom) {
+                            VStack(spacing: 0) {
+                                LinearGradient(
+                                    colors: [Color.paper.opacity(0), Color.paper],
+                                    startPoint: .top, endPoint: .bottom
+                                )
+                                .frame(height: 16)
+                                Color.paper.frame(height: panelSpacing)
+                            }
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                        }
                 }
             }
             .onAppear { selectedID = current?.id }
@@ -207,6 +236,7 @@ private struct DiscoveryActionBar: View {
     @ScaledMetric(relativeTo: .headline) private var interestSymbolWidth: CGFloat = 20
     let name: String?
     let isLiked: Bool
+    let interestHint: String
     let undoName: String?
     let next: () -> Void
     let interested: () -> Void
@@ -265,7 +295,7 @@ private struct DiscoveryActionBar: View {
                 .foregroundStyle(Color.onPlum).background(Color.plum, in: Capsule()).contentShape(Capsule())
         }.buttonStyle(KindredPressStyle(preservesDisabledAppearance: true)).disabled(isLiked)
             .accessibilityLabel(isLiked ? "Interest saved for \(name)" : "I'm interested in \(name)")
-            .accessibilityHint(isLiked ? "Saved in your Likes tab." : "Saves a like in this demo. Does not send a message.")
+            .accessibilityHint(isLiked ? "Saved in your Likes tab." : interestHint)
             .accessibilityIdentifier("likeProfile")
             .animation(reduceMotion ? nil : .smooth(duration: 0.22), value: isLiked)
     }

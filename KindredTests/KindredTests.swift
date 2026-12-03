@@ -62,6 +62,19 @@ struct KindredTests {
         #expect(!s.blockedIDs.contains("amara"))
         #expect(store().state.unmatchedIDs.isEmpty)
     }
+    @Test func discoverExplainsInterestAndFiltersForEachSession() {
+        let member = DiscoverCopy(isDemoSession: false)
+        #expect(member.interestHint == "Sends a like. If you both like each other, you can chat.")
+        #expect(member.filteredEmptyMessage.contains("search radius"))
+        for text in [member.interestHint, member.filteredEmptyMessage] {
+            #expect(!text.localizedCaseInsensitiveContains("demo"))
+            #expect(!text.localizedCaseInsensitiveContains("fictional"))
+        }
+        let demo = DiscoverCopy(isDemoSession: true)
+        #expect(demo.interestHint.contains("demo like"))
+        #expect(demo.filteredEmptyMessage.contains("fictional profiles"))
+    }
+
     @Test func discoveryEmptyReasonsDistinguishFiltersPassesAndAvailability() {
         let s = store()
         #expect(s.discoveryEmptyReason == nil)

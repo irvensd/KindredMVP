@@ -3,8 +3,10 @@ import SwiftUI
 struct LikesView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.scenePhase) private var scenePhase
     let isActive: Bool
     @State private var isVisible = false
+    @State private var refreshID = 0
     @State private var showingIncoming = true
     @State private var unmatchID: String?
     private var profiles: [MemberProfile] {
@@ -33,7 +35,13 @@ struct LikesView: View {
                     Text("Liked you").tag(true)
                     Text("Your likes").tag(false)
                 }.pickerStyle(.segmented).accessibilityIdentifier("likesSegment")
-                if showingIncoming { IncomingLikesSection() }
+                if showingIncoming {
+                    IncomingLikesSection(request: IncomingLikesRequest(
+                        active: isActive && isVisible && scenePhase == .active,
+                        plus: store.isPlus, count: store.incomingActivityCount,
+                        refreshID: refreshID
+                    ), retry: { refreshID += 1 })
+                }
                 if profiles.isEmpty && !showingIncoming {
                     EmptyState(symbol: "heart", title: "Someone will catch your eye", message: "A photo, an answer, a little shared feeling. Save what catches your eye in Discover.")
                 } else {
@@ -123,22 +131,15 @@ struct LikesView: View {
         }.modifier(UnmatchConfirmation(memberID: $unmatchID))
             .refreshable {
                 await store.refreshActivity()
-                if showingIncoming { await store.refreshIncomingLikes() }
+                refreshID += 1
             }
-            .task(id: isActive && showingIncoming) {
-                if isActive && showingIncoming { await store.refreshIncomingLikes() }
-            }
-            .onChange(of: store.isPlus) { _, _ in
-                if isActive && showingIncoming { Task { await store.refreshIncomingLikes() } }
-            }
-            .onAppear { isVisible = true; markIncomingIfVisible() }
+            .onAppear { refreshID += 1; isVisible = true }
             .onDisappear { isVisible = false }
-            .onChange(of: isActive) { _, _ in markIncomingIfVisible() }
-            .onChange(of: showingIncoming) { _, _ in markIncomingIfVisible() }
-            .onChange(of: store.incomingActivityCount) { _, _ in
-                if isActive && showingIncoming { Task { await store.refreshIncomingLikes() } }
+            .onChange(of: isActive) { _, active in if active { refreshID += 1 } }
+            .onChange(of: scenePhase) { _, phase in if phase == .active { refreshID += 1 } }
+            .onChange(of: store.unseenLikesCount) { previous, current in
+                if current > previous { refreshID += 1 }
             }
-            .onChange(of: store.unseenLikesCount) { _, _ in markIncomingIfVisible() }
             .background(Color.paper).scrollEdgeEffectStyle(.hard, for: .bottom).modifier(StatusAreaProtection()).toolbar(.hidden, for: .navigationBar)
     }
     private func unmatchButton(_ profile: MemberProfile) -> some View {
@@ -152,14 +153,23 @@ struct LikesView: View {
         .accessibilityIdentifier("unmatch-\(profile.id)")
     }
 
-    private func markIncomingIfVisible() {
-        guard isVisible, isActive, showingIncoming else { return }
-        Task { await store.markIncomingLikesSeen() }
-    }
 }
 
+private struct IncomingLikesRequest: Hashable {
+    let active: Bool
+    let plus: Bool
+    let count: Int?
+    let refreshID: Int
+}
 
 private struct IncomingLikesSection: View {
+    let request: IncomingLikesRequest
+    let retry: () -> Void
+    @State private var loaded: (request: IncomingLikesRequest, revision: Int)?
+
+    private var revisionToAcknowledge: Int? {
+        request.active && loaded?.request == request ? loaded?.revision : nil
+    }
     @Environment(AppStore.self) private var store
     @Environment(\.dynamicTypeSize) private var textSize
 
@@ -171,15 +181,17 @@ private struct IncomingLikesSection: View {
         VStack(alignment: .leading, spacing: 14) {
             if let error = store.incomingLikesError {
                 Text(error).foregroundStyle(Color.muted)
-                Button("Refresh incoming likes") { Task { await store.refreshIncomingLikes() } }
+                Button("Refresh incoming likes", action: retry)
             } else if let count = store.pendingIncomingCount {
                 if count > 0 {
                     Text(count == 1 ? "1 person likes you" : "\(count) people like you")
                         .font(.headline).accessibilityAddTraits(.isHeader)
+                        .modifier(AcknowledgeVisibleLikes(revision: store.isPlus ? nil : revisionToAcknowledge))
                     if store.isPlus {
                         LazyVGrid(columns: columns, spacing: 14) {
                             ForEach(store.pendingIncomingProfiles) { profile in
                                 card(profile)
+                                    .modifier(AcknowledgeVisibleLikes(revision: revisionToAcknowledge))
                             }
                         }
                     } else {
@@ -204,24 +216,60 @@ private struct IncomingLikesSection: View {
                 ProgressView("Loading incoming likes…")
             }
         }
+        .task(id: request) { await load() }
+    }
+
+    private func load() async {
+        loaded = nil
+        guard request.active, !store.isDemoSession else { return }
+        let revision = await store.refreshIncomingLikes()
+        guard !Task.isCancelled, let revision else { return }
+        loaded = (request, revision)
     }
 
     private func card(_ profile: MemberProfile) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             NavigationLink { ProfileDetailView(memberID: profile.id) } label: {
                 VStack(alignment: .leading, spacing: 10) {
-                    PhotoView(photo: profile.photos.first).frame(height: 135)
-                        .clipShape(RoundedRectangle(cornerRadius: 14)).accessibilityHidden(true)
+                    PhotoView(photo: profile.photos.first)
+                        .aspectRatio(3.0 / 4.0, contentMode: .fit)
+                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                        .frame(maxWidth: textSize.isAccessibilitySize ? 120 : .infinity, alignment: .leading)
+                        .accessibilityHidden(true)
                     Text("\(profile.name), \(profile.age)").font(.headline).foregroundStyle(Color.ink)
                 }
                 .contentShape(Rectangle())
             }.buttonStyle(KindredPressStyle())
-            Button("Like back") { store.like(profile.id) }
-                .buttonStyle(.borderedProminent).tint(Color.plum)
-                .accessibilityLabel("Like back \(profile.name)")
+            Button { store.like(profile.id) } label: {
+                Text("Like back")
+                    .font(.subheadline.weight(.semibold))
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .frame(minHeight: 44)
+                    .foregroundStyle(Color.onPlum)
+                    .background(Color.plum, in: Capsule())
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(KindredPressStyle())
+            .accessibilityLabel("Like back \(profile.name)")
             Button("Pass") { Task { await store.passIncomingLike(profile.id) } }
                 .frame(minHeight: 44).accessibilityLabel("Pass on \(profile.name)")
         }.frame(maxWidth: .infinity, alignment: .leading)
             .padding(12).background(Color.surface, in: RoundedRectangle(cornerRadius: 20))
+    }
+}
+
+private struct AcknowledgeVisibleLikes: ViewModifier {
+    let revision: Int?
+    @Environment(AppStore.self) private var store
+    @State private var visible = false
+
+    func body(content: Content) -> some View {
+        content
+            .onScrollVisibilityChange(threshold: 0.1) { visible = $0 }
+            .task(id: visible ? revision : nil) {
+                guard visible, let revision else { return }
+                await store.markIncomingLikesSeen(afterDisplaying: revision)
+            }
     }
 }

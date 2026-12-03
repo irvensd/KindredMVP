@@ -18,7 +18,10 @@ struct YouView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
-                PageHeader(eyebrow: "Beautifully, unapologetically you", title: "Your story", subtitle: "A little care goes a long way.")
+                Text("Your story")
+                    .font(.largeTitle.weight(.semibold))
+                    .tracking(-1)
+                    .accessibilityAddTraits(.isHeader)
                 VStack(spacing: 20) {
                     let identityLayout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 18)) : AnyLayout(HStackLayout(spacing: 18))
                     identityLayout {
@@ -160,10 +163,10 @@ struct DiscoveryPreferencesView: View {
                         .font(.largeTitle.bold())
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
+                        .accessibilityIdentifier("preferencesLargeTitle")
+                        .listRowBackground(Color.clear)
                 }
-                Section { Text("Your kind of connection").font(.title2.weight(.semibold)); Text(store.isDemoSession ? "These filters immediately shape the fictional profiles in Discover when you save." : "Choose who you’d like to meet and how far you’d like to search.").foregroundStyle(Color.muted) }
                 Section {
-                    Text("Home city: \(store.state.currentProfile.city)").foregroundStyle(Color.muted)
                     if !store.isDemoSession {
                         Toggle("Search near my home city", isOn: $preferences.useHomeCityForSearch)
                     }
@@ -175,8 +178,10 @@ struct DiscoveryPreferencesView: View {
                     if store.isDemoSession, let home = SearchCity.matching(store.state.currentProfile.city), home != preferences.searchCity {
                         Button("Search near my home city") { preferences.searchCity = home }
                     }
-                } header: { Text("Where you'd like to meet") }
-                  footer: { Text(store.isDemoSession ? "Your home city is self-reported and stays on your profile. Search near is private. This offline demo supports the cities listed here." : "Your home city appears on your profile. Your search city is private.") }
+                    Text("Home city: \(store.state.currentProfile.city)")
+                        .font(.subheadline).foregroundStyle(Color.muted)
+                } header: { Text("Search location") }
+                  footer: { Text("Your search location is private.") }
                 Section("I'd like to meet") { GenderChoices(selected: $preferences.dating.genders) }
                 Section("Age range") {
                     Text("\(preferences.dating.minimumAge)–\(preferences.dating.maximumAge) years")
@@ -187,11 +192,19 @@ struct DiscoveryPreferencesView: View {
                     Stepper("Maximum age: \(preferences.dating.maximumAge)", value: $preferences.dating.maximumAge, in: preferences.dating.minimumAge...100)
                         .monospacedDigit().accessibilityIdentifier("maximumAge")
                 }
-                Section { RadiusControl(value: $preferences.radiusMiles, showsPreciseAdjustment: true) } footer: { Text(store.isDemoSession ? "Distances are approximate miles between the selected search city and each fictional member’s home city center. They do not track travel status. Saved preferences stay for this session and reset when the app process relaunches." : "Distances are approximate. For cities outside the supported search list, Discover can match members who entered the same city.") }
+                Section {
+                    RadiusControl(value: $preferences.radiusMiles, showsPreciseAdjustment: true)
+                } footer: {
+                    Text(store.isDemoSession
+                         ? "Distances are estimated from city centers."
+                         : "Distances are approximate. Unlisted cities use same-city matching.")
+                }
                 Section {
                     Button("Restore default preferences") {
                         preferences = store.isDemoSession ? DiscoveryPreferences() : .defaults(forHomeCity: store.state.currentProfile.city)
                     }
+                } footer: {
+                    if store.isDemoSession { Text("Demo preferences reset on relaunch.") }
                 }
             }.disabled(saving).interactiveDismissDisabled(saving).scrollContentBackground(.hidden).background(Color.paper).navigationTitle(typeSize.isAccessibilitySize ? "" : "Preferences").navigationBarTitleDisplayMode(.inline)
                 .toolbar {

@@ -66,6 +66,29 @@ final class KindredUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Amara"].exists)
     }
 
+    func testIncomingLikeBackContrastInLightAndLargestTextDark() throws {
+        for options in [[], ["--dark", "--largest-text", "--reduce-motion"]] as [[String]] {
+            launch(options: options)
+            let tabBar = app.tabBars.firstMatch
+            let pass = app.buttons["Pass on Amara"]
+            XCTAssertTrue(tapAndWait(tabBar.buttons["Likes"], for: pass))
+            reveal(pass)
+            XCTAssertTrue(tapAndWait(pass, for: app.staticTexts["1 person likes you"]))
+            app.swipeDown()
+
+            let likeBack = app.buttons["Like back June"]
+            reveal(likeBack)
+            capture("Incoming June card \(options.isEmpty ? "light" : "largest text dark")")
+            XCTAssertTrue(likeBack.isHittable)
+            XCTAssertGreaterThanOrEqual(likeBack.frame.height, 44)
+            XCTAssertLessThanOrEqual(likeBack.frame.maxY, tabBar.frame.minY)
+            try app.performAccessibilityAudit(for: [.contrast]) { issue in
+                guard let label = issue.element?.label else { return false }
+                return !label.hasPrefix("Like back")
+            }
+        }
+    }
+
     func testLockedLikesDarkModeLargestTextAndAccessibility() {
         launch(options: ["--locked-likes-demo", "--dark", "--largest-text", "--reduce-motion"])
         let count = app.staticTexts["2 people like you"]
@@ -867,13 +890,18 @@ final class KindredUITests: XCTestCase {
         checkLocation(options: [])
     }
     func testLocationLargestText() {
-        checkLocation(options: ["--largest-text", "--dark", "--reduce-motion"])
+        checkLocation(options: ["--largest-text", "--large-text", "--dark", "--reduce-motion"])
     }
     private func checkLocation(options: [String]) {
         launch(options: ["--expanded-demo"] + options)
         app.buttons["discoveryPreferences"].tap()
         let search = app.buttons["searchCity"]
-        reveal(search)
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        if options.contains("--largest-text") {
+            XCTAssertTrue(app.staticTexts["preferencesLargeTitle"].exists)
+        }
+        XCTAssertTrue(search.isHittable, "Search location must be usable without scrolling")
+        capture("Preferences before scrolling \(options.isEmpty ? "standard" : "largest text dark")")
         search.tap(); app.buttons["Atlanta, GA"].tap()
         app.buttons["savePreferences"].tap()
         XCTAssertEqual(app.buttons["passProfile"].label, "Next introduction, skip Rachel")
@@ -1893,6 +1921,8 @@ final class KindredUITests: XCTestCase {
             let you = app.tabBars.buttons["You"]
             let story = app.staticTexts["Your story"]
             XCTAssertTrue(tapAndWait(you, for: story))
+            XCTAssertFalse(app.staticTexts["A little care goes a long way."].exists)
+            capture("Your story before scrolling \(options)")
             let summary = app.descendants(matching: .any).matching(identifier: "completedStorySummary").firstMatch
             XCTAssertTrue(summary.waitForExistence(timeout: 3))
             XCTAssertFalse(app.buttons["completeProfile"].exists, "Completed stories should not repeat the edit action")
@@ -1915,8 +1945,10 @@ final class KindredUITests: XCTestCase {
             capture("Compact completed story \(options)")
             try app.performAccessibilityAudit(for: [.sufficientElementDescription, .trait])
             let hide = app.buttons["hideStoryGuide"]
-            XCTAssertGreaterThanOrEqual(hide.frame.width, 44)
-            XCTAssertGreaterThanOrEqual(hide.frame.height, 44)
+            // XCTest reports fractional layout coordinates, even for a fixed 44-point frame.
+            let layoutTolerance: CGFloat = 0.001
+            XCTAssertGreaterThanOrEqual(hide.frame.width + layoutTolerance, 44)
+            XCTAssertGreaterThanOrEqual(hide.frame.height + layoutTolerance, 44)
             hide.tap()
             XCTAssertFalse(summary.exists)
             reveal(preferences); preferences.tap()

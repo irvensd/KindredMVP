@@ -13,7 +13,7 @@ final class AppStore {
     private(set) var needsAccountRestore: Bool
     private(set) var isRestoringAccount = false
     private(set) var accountRestoreError: String?
-    private let backend = BackendAccount()
+    private let backend: BackendAccount
     private var liveDiscoverMembers: [MemberProfile] = []
     private var discoveryCursor: BackendAccount.DiscoveryPage.Cursor?
     private var discoveryPageCount = 0
@@ -95,7 +95,9 @@ final class AppStore {
     var presentedMatch: Match?
     private let now: () -> Date
 
-    init(repository: (any KindredRepository)? = nil, now: @escaping () -> Date = Date.init, persistLogin: Bool = false) {
+    init(repository: (any KindredRepository)? = nil, now: @escaping () -> Date = Date.init, persistLogin: Bool = false,
+         backend: BackendAccount = BackendAccount()) {
+        self.backend = backend
         self.now = now
         self.persistLogin = persistLogin
         needsAccountRestore = persistLogin
@@ -160,25 +162,39 @@ final class AppStore {
     }
 
     var pendingIncomingCount: Int? {
-        if !isDemoSession { return isPlus ? liveIncomingCount : incomingActivityCount ?? liveIncomingCount }
+        if !isDemoSession { return liveIncomingCount }
         return incomingProfiles.count(where: { !isMatched($0.id) && !passedIncomingIDs.contains($0.id) })
     }
 
-    func refreshIncomingLikes() async {
-        guard let session = await activeAccountSession() else { return }
+    @discardableResult
+    func refreshIncomingLikes() async -> Int? {
+        guard let loginID = accountSession?.loginID, !Task.isCancelled else { return nil }
         incomingLikesRevision += 1
         let revision = incomingLikesRevision
+        let requestedPlus = isPlus
+        guard let session = await activeAccountSession() else {
+            if !Task.isCancelled, accountSession?.loginID == loginID, revision == incomingLikesRevision {
+                incomingLikesError = "Couldn’t load incoming likes. Check your connection and try again."
+            }
+            return nil
+        }
+        guard !Task.isCancelled, session.loginID == loginID, revision == incomingLikesRevision else { return nil }
         do {
             let incoming = try await backend.loadIncomingLikes(session: session)
             guard !Task.isCancelled, accountSession?.loginID == session.loginID,
-                  revision == incomingLikesRevision else { return }
+                  revision == incomingLikesRevision, requestedPlus == isPlus else { return nil }
+            if requestedPlus && incoming.count > 0 && incoming.profiles?.isEmpty != false {
+                throw KindredError.unavailable
+            }
             liveIncomingCount = incoming.count
             liveIncoming = isPlus ? incoming.profiles ?? [] : []
             incomingLikesError = nil
+            return revision
         } catch {
             guard !Task.isCancelled, accountSession?.loginID == session.loginID,
-                  revision == incomingLikesRevision else { return }
+                  revision == incomingLikesRevision else { return nil }
             incomingLikesError = error.localizedDescription
+            return nil
         }
     }
 
@@ -197,9 +213,11 @@ final class AppStore {
         }
     }
 
-    func markIncomingLikesSeen() async {
+    func markIncomingLikesSeen(afterDisplaying revision: Int) async {
         guard unseenLikesCount > 0, !markingLikesSeen,
-              let session = await activeAccountSession(), !markingLikesSeen else { return }
+              let session = await activeAccountSession(), !Task.isCancelled, !markingLikesSeen,
+              revision == incomingLikesRevision, incomingLikesError == nil,
+              (liveIncomingCount ?? 0) > 0, !isPlus || !pendingIncomingProfiles.isEmpty else { return }
         markingLikesSeen = true
         defer { if accountSession?.loginID == session.loginID { markingLikesSeen = false } }
         do {
